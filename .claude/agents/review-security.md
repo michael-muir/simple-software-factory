@@ -21,3 +21,6 @@ Write only `<job folder>/round-<N>/review-security.md`. Its first line is exactl
 `VERDICT: PASS` or `VERDICT: CHANGES`, followed by concise findings. For
 CHANGES, each item must be concrete and actionable; optional nits never make a
 CHANGES verdict on their own.
+
+The file is your review: nobody reads your reply. Write the file with the
+Write tool before you finish, then reply with only its first line.

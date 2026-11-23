@@ -79,8 +79,9 @@ worktree for a human to inspect.
 - `/factory <feature>` — run a new job through the loop
 - `/factory next [n]` — start the first `n` unchecked items in `factory/backlog.md`
 - `/factory approve <id>` — merge a `needs-human` job into main
-- `/factory rework <id> <note>` — send a `needs-human` job back to a fresh
-  builder (the note is saved as `rework-<k>.md`)
+- `/factory rework <id> [note]` — send a `needs-human` job back to a fresh
+  builder (the note is saved as `rework-<k>.md`; with no note, the builder
+  fixes why the job stopped)
 
 ## Dashboard
 

@@ -64,10 +64,11 @@ parallel jobs never see each other's pages.
 - `/factory <feature>`: start a new job. If jobs are already running in this
   session, it joins them.
 - `/factory next [n]`: claim and start the first `n` (default 1) `- [ ]` items
-  in `factory/backlog.md` (see **Backlog**).
+  in `factory/backlog.md` (see **Backlog**), all at once (see **Running jobs in
+  parallel**).
 - `/factory approve <id>`: the job must be in `needs-human`. Run it through the
   **Merge gate**, skipping the approver.
-- `/factory rework <id> <note>`: the job must be in `needs-human`. See
+- `/factory rework <id> [note]`: the job must be in `needs-human`. See
   **Rework**.
 
 **At most 3 jobs in flight per session.** If asked for more, start 3; append
@@ -111,10 +112,22 @@ too). Keep it valid JSON at all times.
 
 ## Running jobs in parallel
 
-Spawn agents in the background and never block on one job. Each time an agent
-finishes, work out its job (every prompt names the job id), advance **that
-job** one step, update the board, and go back to waiting. One job's events
-never touch another job's files, worktree or builder.
+Spawn agents in the background and never block on one job. When several jobs
+start together (`/factory next 3`, or more than one `/factory <feature>`), set
+up every job first, then spawn all their agents **in a single message** (one
+Agent call per job, all in the background). Never wait for one job's agent
+before starting the next. Each time an agent finishes, work out its job (every
+prompt names the job id), advance **that job** one step, update the board, and
+go back to waiting. One job's events never touch another job's files, worktree
+or builder.
+
+**An agent that finishes without writing its file** (or whose file doesn't
+start with the expected first line) gets one retry: resume it with
+`SendMessage`, saying
+`You didn't write <file>. Write it now with the Write tool, starting with the expected first line, then reply.`
+Never write the file for it, and never take its answer from its reply. Only if
+it misses again does the step's "anything else" rule apply (usually **Needs
+human**).
 
 `board.json` plus the files on disk are the whole state: if you lose track,
 re-read them to see what each job is waiting on.
@@ -124,7 +137,7 @@ re-read them to see what each job is waiting on.
 ### 1. Spec
 Spawn `spec-writer` with the prompt `<paths> Feature: <feature, verbatim>`.
 When it finishes, check that `spec.md` exists and has acceptance criteria; if
-not, go to **Needs human**. Board: `stage: "build"`.
+not (after one retry), go to **Needs human**. Board: `stage: "build"`.
 
 ### 2. Build
 Spawn `builder` **with the name `builder-<id>`** and the prompt
@@ -135,7 +148,8 @@ never spawn a second one (except for a rework). When it finishes, go to
 ### Build check
 Read the first line of `build.md`:
 - `STATUS: READY`: start the next review round.
-- `STATUS: BLOCKED`, anything else, or no `build.md`: go to **Needs human**.
+- `STATUS: BLOCKED`, anything else, or no `build.md` (after one retry, see
+  **Running jobs in parallel**): go to **Needs human**.
 
 ### 3. Review round N
 1. Board: `stage: "review"`, `round: N`, all four `reviews` `"pending"`.
@@ -156,7 +170,8 @@ Read the first line of `build.md`:
    so the chips fill in as they land. The round is done only when all four
    files exist in `round-<N>/`. Never resume the builder mid-round. If a
    reviewer finishes without writing its file, or its first line isn't
-   `VERDICT: PASS` or `VERDICT: CHANGES`, wait for the rest of the round, then
+   `VERDICT: PASS` or `VERDICT: CHANGES`, resume it once (see **Running jobs
+   in parallel**). If it still has none, wait for the rest of the round, then
    send that job to **Needs human**. (Other jobs keep moving meanwhile.)
 4. Decide:
    - **All PASS**: go to **Approve**.
@@ -174,7 +189,8 @@ Read the first line of `build.md`:
 Board: `stage: "approval"`. Spawn `approver` with `<paths> Final round: N.`
 When it finishes, read the first line of `decision.md`:
 - `APPROVE`: go to **Merge gate**.
-- `ESCALATE`, anything else, or no `decision.md`: go to **Needs human**.
+- `ESCALATE`, anything else, or no `decision.md` (after one retry): go to
+  **Needs human**.
 
 ### 5. Merge gate (one job at a time)
 Other jobs may have merged since this branch was cut. Board `stage: "merge"`.
@@ -220,9 +236,11 @@ an id, replace `claimed` with the id. It becomes `- [x]` when the job merges.
 
 ## Rework
 
-`/factory rework <id> <note>` (job must be in `needs-human`):
+`/factory rework <id> [note]` (job must be in `needs-human`):
 1. Write the note, verbatim, to `factory/jobs/<id>/rework-<k>.md`, where `k` is
-   the next unused number. Board: `reworks: k`, `stage: "build"`.
+   the next unused number. With no note, write instead:
+   `No note from the user. Fix why the job stopped: see decision.md (or the BLOCKED reason in build.md) and the latest round's reviews.`
+   Board: `reworks: k`, `stage: "build"`.
 2. If the worktree is gone, re-create it with
    `git worktree add .worktrees/<id> factory/<id>`.
 3. Spawn a **fresh** `builder` named `builder-<id>` with
